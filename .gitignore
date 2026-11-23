@@ -1,0 +1,35 @@
+# Dependencies
+/node_modules
+/.pnp
+.pnp.js
+
+# Testing & Coverage
+/coverage
+
+# Next.js Build Output
+/.next/
+/out/
+/build
+/dist
+
+# Production artifacts
+*.tsbuildinfo
+next-env.d.ts
+
+# Operating System Files
+.DS_Store
+*.pem
+
+# Sensitive Environment Variables (Strict Protection)
+.env*
+!.env.example
+
+# Debug and Runtime Logs
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+.pnpm-debug.log*
+
+# Exports & Temporary dumps
+*.csv
+/scratch

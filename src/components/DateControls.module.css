@@ -1,0 +1,135 @@
+.container {
+  background: var(--white);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 14px 20px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 16px;
+  box-shadow: 0 1px 3px rgba(11, 31, 60, 0.04);
+}
+
+.buttonGroup {
+  display: flex;
+  background: var(--ice);
+  padding: 4px;
+  border-radius: 8px;
+  border: 1px solid var(--line);
+  gap: 4px;
+}
+
+.tabButton {
+  padding: 7px 16px;
+  border-radius: 6px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--muted);
+  background: transparent;
+  transition: all 0.15s ease;
+}
+
+.tabButton:hover:not(.active) {
+  color: var(--ink);
+}
+
+.active {
+  background: var(--white);
+  color: var(--blue);
+  box-shadow: 0 1px 4px rgba(11, 31, 60, 0.08);
+}
+
+.customDateGroup {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.dateInputGroup {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.dateLabel {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--muted);
+}
+
+.dateInput {
+  height: 34px;
+  padding: 0 10px;
+  background: var(--white);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  font-size: 13px;
+  color: var(--ink);
+}
+
+.dateInput:focus {
+  border-color: var(--blue);
+  outline: none;
+}
+
+.applyButton {
+  height: 34px;
+  padding: 0 14px;
+  background: var(--blue);
+  color: var(--white);
+  font-weight: 600;
+  font-size: 13px;
+  border-radius: 6px;
+  transition: background-color 0.15s ease;
+}
+
+.applyButton:hover:not(:disabled) {
+  background: var(--blue-dark);
+}
+
+.applyButton:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.errorText {
+  width: 100%;
+  font-size: 12px;
+  color: var(--danger);
+  font-weight: 500;
+  margin: 0;
+}
+
+@media (max-width: 640px) {
+  .container {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .buttonGroup {
+    width: 100%;
+    justify-content: stretch;
+  }
+
+  .tabButton {
+    flex: 1;
+    text-align: center;
+    padding: 7px 8px;
+    font-size: 12px;
+  }
+
+  .customDateGroup {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .dateInputGroup {
+    justify-content: space-between;
+  }
+
+  .dateInput {
+    flex: 1;
+  }
+}
