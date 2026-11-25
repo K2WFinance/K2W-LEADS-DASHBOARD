@@ -17,7 +17,7 @@
   border-collapse: collapse;
   text-align: left;
   font-size: 13px;
-  min-width: 900px;
+  min-width: 960px;
 }
 
 .th {
@@ -84,7 +84,15 @@
 .submissionInfo {
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: 3px;
+}
+
+.badgeRow {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  align-items: center;
+  margin-bottom: 2px;
 }
 
 .goalBadge {
@@ -99,30 +107,64 @@
   width: fit-content;
 }
 
-.sharedNotice {
+.typeBadge {
+  display: inline-block;
+  padding: 2px 7px;
+  background: #eef4ff;
+  border: 1px solid #c7dcfe;
+  border-radius: 10px;
   font-size: 11px;
-  color: #c2410c;
-  background: #ffedd5;
-  padding: 1px 6px;
-  border-radius: 4px;
-  width: fit-content;
   font-weight: 500;
+  color: var(--blue-dark);
 }
 
-.attributionBadge {
+.methodBadge {
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  padding: 2px 8px;
+  padding: 2px 7px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  font-size: 11px;
+  color: var(--ink);
+}
+
+.legacyTag {
+  background: #fef3c7;
+  color: #92400e;
+  border-radius: 4px;
+  padding: 1px 4px;
+  font-size: 9px;
+  font-weight: 700;
+  text-transform: uppercase;
+}
+
+.sharedNotice {
+  font-size: 11px;
+  font-weight: 500;
+  color: #b45309;
+  background: #fef3c7;
+  padding: 2px 6px;
+  border-radius: 4px;
+  width: fit-content;
+  margin-top: 2px;
+}
+
+.attributionBadge {
+  display: inline-block;
+  padding: 3px 10px;
   border-radius: 12px;
   font-size: 11px;
-  font-weight: 600;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
 }
 
 .attributed {
-  background: #eff6ff;
-  color: var(--blue);
-  border: 1px solid #bfdbfe;
+  background: #dcfce7;
+  color: #15803d;
+  border: 1px solid #bbf7d0;
 }
 
 .direct {
@@ -134,25 +176,25 @@
 .utmMeta {
   display: flex;
   flex-direction: column;
-  gap: 1px;
+  gap: 2px;
   font-size: 11px;
-  color: var(--muted);
-  margin-top: 4px;
+  color: var(--ink);
 }
 
 .utmKey {
+  color: var(--muted);
   font-weight: 600;
-  color: var(--ink);
 }
 
 .actionButton {
   padding: 6px 12px;
   background: var(--white);
-  border: 1px solid var(--line);
+  border: 1px solid var(--blue);
+  color: var(--blue);
   border-radius: 6px;
   font-size: 12px;
   font-weight: 600;
-  color: var(--blue);
+  cursor: pointer;
   transition: all 0.15s ease;
   white-space: nowrap;
 }
@@ -160,13 +202,16 @@
 .actionButton:hover {
   background: var(--blue);
   color: var(--white);
-  border-color: var(--blue);
+}
+
+.actionButton:focus-visible {
+  outline: 2px solid var(--blue);
+  outline-offset: 2px;
 }
 
 .emptyState {
-  padding: 48px 20px;
+  padding: 48px 24px;
   text-align: center;
-  color: var(--muted);
 }
 
 .emptyTitle {
@@ -178,15 +223,17 @@
 
 .emptyText {
   font-size: 13px;
-  max-width: 400px;
+  color: var(--muted);
+  max-width: 440px;
   margin: 0 auto;
 }
 
 .skeletonRow {
-  height: 52px;
-  background: linear-gradient(90deg, #f1f5f9 25%, #e2e8f0 50%, #f1f5f9 75%);
+  height: 24px;
+  background: linear-gradient(90deg, var(--ice) 25%, var(--line) 50%, var(--ice) 75%);
   background-size: 200% 100%;
   animation: shimmer 1.5s infinite;
+  border-radius: 4px;
 }
 
 @keyframes shimmer {

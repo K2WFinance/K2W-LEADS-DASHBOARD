@@ -1,5 +1,14 @@
 import { LeadListItem } from "@/types/dashboard";
 import { formatIstDateTime } from "./timezone";
+import {
+  formatConsultationType,
+  formatContactMethod,
+  formatCallTimePreference,
+  formatPreferredLanguage,
+  formatCity,
+  formatSavingsRange,
+  formatConsentStatus,
+} from "./consultationFormatters";
 
 /**
  * Escapes cell content for RFC 4180 CSV compliance and defends against formula injection (CWE-1236).
@@ -43,8 +52,16 @@ export function generateLeadsCsv(leads: LeadListItem[]): string {
     "Total Enquiries (All Time)",
     "Matching Enquiries in Filter",
     "Latest Submission Name",
+    "Latest Submission Phone",
     "Latest Submission Email",
     "Latest Goal Interest",
+    "Latest Consultation Type",
+    "Latest Contact Method",
+    "Latest Call Time Preference",
+    "Latest Preferred Language",
+    "Latest City",
+    "Latest Savings Range",
+    "Latest Contact Consent",
     "Latest Enquiry Status",
     "Latest Enquiry Date (IST)",
     "Attribution Status",
@@ -60,6 +77,12 @@ export function generateLeadsCsv(leads: LeadListItem[]): string {
   const rows: string[][] = leads.map((lead, index) => {
     const enq = lead.latestMatchingEnquiry;
     const tp = lead.latestMatchingTouchpoint;
+    const ver = enq?.schemaVersion;
+
+    const contactMethodFormatted = formatContactMethod(enq?.contactMethod, ver);
+    const methodDisplay = contactMethodFormatted.isLegacy
+      ? `${contactMethodFormatted.text} (Legacy)`
+      : contactMethodFormatted.text;
 
     return [
       String(index + 1),
@@ -71,8 +94,16 @@ export function generateLeadsCsv(leads: LeadListItem[]): string {
       String(lead.totalEnquiries),
       String(lead.matchingEnquiriesCount),
       enq?.name || "Not provided",
+      enq?.phone || lead.phone,
       enq?.email || "Not provided",
       enq?.interest || "Not specified",
+      formatConsultationType(enq?.consultationType, ver),
+      methodDisplay,
+      formatCallTimePreference(enq?.callTimePreference, ver),
+      formatPreferredLanguage(enq?.preferredLanguage, ver),
+      formatCity(enq?.city, ver),
+      formatSavingsRange(enq?.savingsRange, ver),
+      formatConsentStatus(enq?.consent),
       enq?.status || "received",
       enq?.createdAt ? formatIstDateTime(enq.createdAt) : "Not available",
       lead.isAttributed ? "Attributed" : "Direct",

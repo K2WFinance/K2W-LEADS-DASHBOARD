@@ -1,5 +1,15 @@
 import { Db, ObjectId, Filter } from "mongodb";
-import { ALLOWED_ATTRIBUTION_KEYS, ALLOWED_INTERESTS, MAX_CSV_EXPORT_LIMIT } from "./constants";
+import {
+  ALLOWED_ATTRIBUTION_KEYS,
+  ALLOWED_INTERESTS,
+  ALLOWED_CONSULTATION_TYPES,
+  ALLOWED_CONTACT_METHODS,
+  ALL_DISPLAYABLE_CONTACT_METHODS,
+  ALLOWED_CALL_TIME_PREFERENCES,
+  ALLOWED_PREFERRED_LANGUAGES,
+  ALLOWED_SAVINGS_RANGES,
+  NOT_RECORDED_SENTINEL,
+} from "./constants";
 import { getDateRangeBounds } from "./timezone";
 import {
   LeadsQueryParams,
@@ -20,7 +30,7 @@ export function escapeRegex(text: string): string {
 }
 
 /**
- * Type guard for genuine non-empty string values.
+ * Type guard for genuine non-empty and non-whitespace string values.
  */
 export function isNonEmptyString(val: unknown): val is string {
   return typeof val === "string" && val.trim().length > 0;
@@ -29,6 +39,7 @@ export function isNonEmptyString(val: unknown): val is string {
 /**
  * Checks if a campaign touchpoint document contains meaningful attribution
  * (including click-ID only records such as gclid or fbclid).
+ * Strict: whitespace-only strings do NOT qualify as meaningful attribution.
  */
 export function hasMeaningfulAttribution(
   doc: Partial<ICampaignTouchpointDoc> | null | undefined
@@ -44,7 +55,33 @@ export function hasMeaningfulAttribution(
 }
 
 /**
- * Executes the main lead queries using bounded aggregation and indexed lookups.
+ * Applies a strict same-enquiry field filter on the enquiries query.
+ * Handles NOT_RECORDED_SENTINEL explicitly ($in [null, ""]) without
+ * querying the literal display string. Case-insensitively matches free-text fields like city.
+ */
+function applyEnquiryFieldFilter(
+  filterObj: Record<string, unknown>,
+  fieldName: keyof IEnquiryDoc,
+  paramVal: string | undefined
+) {
+  if (!isNonEmptyString(paramVal)) return;
+  const trimmed = paramVal.trim();
+  if (trimmed === NOT_RECORDED_SENTINEL) {
+    filterObj[fieldName] = { $in: [null, ""] };
+  } else if (fieldName === "city") {
+    filterObj[fieldName] = {
+      $regex: new RegExp(`^${escapeRegex(trimmed)}$`, "i"),
+    };
+  } else {
+    filterObj[fieldName] = trimmed;
+  }
+}
+
+/**
+ * Executes the main lead queries using bounded MongoDB aggregation pipelines.
+ * Enforces same-enquiry filter matching across date, goals, consultation preferences,
+ * and touchpoint attribution. All filtering, grouping, metrics, sorting, and pagination
+ * run entirely in MongoDB without unbounded in-memory arrays.
  */
 export async function getDashboardData(
   db: Db,
@@ -57,154 +94,14 @@ export async function getDashboardData(
 }> {
   // 1. Calculate strict Asia/Kolkata date boundaries on enquiries.createdAt
   const dateBounds = getDateRangeBounds(params.range, params.startDate, params.endDate);
-  const enquiryDateFilter: Filter<IEnquiryDoc> = {};
-  if (dateBounds.start && dateBounds.end) {
-    enquiryDateFilter.createdAt = {
-      $gte: dateBounds.start,
-      $lt: dateBounds.end,
-    };
-  }
 
-  // 2. Goal Interest Filter
-  if (isNonEmptyString(params.interest)) {
-    enquiryDateFilter.interest = params.interest.trim();
-  }
-
-  // 3. Attribution Touchpoint Filtering (Same-touchpoint match requirement)
-  let matchingEnquiryIdsForAttribution: ObjectId[] | null = null;
-  const hasTouchpointFilter =
+  // 2. Disqualify contradictory queries upfront (e.g. direct + UTM campaign parameters)
+  const hasUtmFilter =
     isNonEmptyString(params.utm_source) ||
     isNonEmptyString(params.utm_medium) ||
-    isNonEmptyString(params.utm_campaign) ||
-    params.attributionType === "attributed" ||
-    params.attributionType === "direct";
+    isNonEmptyString(params.utm_campaign);
 
-  if (hasTouchpointFilter) {
-    const touchpointMatch: Record<string, unknown> = {};
-
-    if (dateBounds.start && dateBounds.end) {
-      touchpointMatch.createdAt = {
-        $gte: dateBounds.start,
-        $lt: dateBounds.end,
-      };
-    }
-
-    if (isNonEmptyString(params.utm_source)) {
-      touchpointMatch.utm_source = {
-        $regex: new RegExp(`^${escapeRegex(params.utm_source.trim())}$`, "i"),
-      };
-    }
-    if (isNonEmptyString(params.utm_medium)) {
-      touchpointMatch.utm_medium = {
-        $regex: new RegExp(`^${escapeRegex(params.utm_medium.trim())}$`, "i"),
-      };
-    }
-    if (isNonEmptyString(params.utm_campaign)) {
-      touchpointMatch.utm_campaign = {
-        $regex: new RegExp(`^${escapeRegex(params.utm_campaign.trim())}$`, "i"),
-      };
-    }
-
-    if (params.attributionType === "direct") {
-      // Direct enquiries have no touchpoint or no non-empty attribution
-      const attributedTouchpoints = await db
-        .collection<ICampaignTouchpointDoc>("campaign_touchpoints")
-        .find(
-          {
-            $or: ALLOWED_ATTRIBUTION_KEYS.map((k) => ({
-              [k]: { $type: "string", $gt: "" },
-            })),
-          },
-          { projection: { enquiryId: 1 } }
-        )
-        .toArray();
-      const excludedEnquiryIds = attributedTouchpoints.map((t) => t.enquiryId);
-      enquiryDateFilter._id = { $nin: excludedEnquiryIds };
-    } else {
-      // "attributed" or specific utm filters
-      if (params.attributionType === "attributed" && !params.utm_source && !params.utm_medium && !params.utm_campaign) {
-        touchpointMatch.$or = ALLOWED_ATTRIBUTION_KEYS.map((k) => ({
-          [k]: { $type: "string", $gt: "" },
-        }));
-      }
-
-      const matchingTouchpoints = await db
-        .collection<ICampaignTouchpointDoc>("campaign_touchpoints")
-        .find(touchpointMatch, { projection: { enquiryId: 1 } })
-        .toArray();
-
-      matchingEnquiryIdsForAttribution = matchingTouchpoints.map((t) => t.enquiryId);
-      enquiryDateFilter._id = { $in: matchingEnquiryIdsForAttribution };
-    }
-  }
-
-  // 4. Search filter across first-contact AND matching enquiry details
-  let searchLeadIds: ObjectId[] | null = null;
-  if (isNonEmptyString(params.search)) {
-    const searchClean = params.search.trim();
-    const searchReg = new RegExp(escapeRegex(searchClean), "i");
-
-    // A. Match on enquiries collection
-    const matchingEnquiriesFromSearch = await db
-      .collection<IEnquiryDoc>("enquiries")
-      .find(
-        {
-          $or: [
-            { name: { $type: "string", $regex: searchReg } },
-            { phone: { $type: "string", $regex: searchReg } },
-            { email: { $type: "string", $regex: searchReg } },
-          ],
-        },
-        { projection: { leadId: 1 } }
-      )
-      .toArray();
-
-    // B. Match on leads collection
-    const matchingLeadsFromSearch = await db
-      .collection<ILeadDoc>("leads")
-      .find(
-        {
-          $or: [
-            { name: { $type: "string", $regex: searchReg } },
-            { phone: { $type: "string", $regex: searchReg } },
-            { email: { $type: "string", $regex: searchReg } },
-          ],
-        },
-        { projection: { _id: 1 } }
-      )
-      .toArray();
-
-    const leadIdSet = new Set<string>();
-    matchingEnquiriesFromSearch.forEach((e) => leadIdSet.add(e.leadId.toString()));
-    matchingLeadsFromSearch.forEach((l) => leadIdSet.add(l._id.toString()));
-
-    searchLeadIds = Array.from(leadIdSet).map((id) => new ObjectId(id));
-
-    // Constrain enquiry query to these lead IDs
-    enquiryDateFilter.leadId = { $in: searchLeadIds };
-  }
-
-  // 5. Query matching enquiries
-  const matchingEnquiries = await db
-    .collection<IEnquiryDoc>("enquiries")
-    .find(enquiryDateFilter, {
-      projection: {
-        _id: 1,
-        leadId: 1,
-        name: 1,
-        phone: 1,
-        email: 1,
-        interest: 1,
-        status: 1,
-        createdAt: 1,
-      },
-    })
-    .sort({ createdAt: params.sort === "oldest" ? 1 : -1, _id: 1 })
-    .toArray();
-
-  const totalMatchingEnquiries = matchingEnquiries.length;
-
-  if (totalMatchingEnquiries === 0) {
+  if (params.attributionType === "direct" && hasUtmFilter) {
     const facets = await getFilterFacets(db, dateBounds.start, dateBounds.end);
     return {
       leads: [],
@@ -219,142 +116,238 @@ export async function getDashboardData(
     };
   }
 
-  // 6. Fetch linked touchpoints for all matching enquiries to compute attribution and metrics
-  const matchingEnquiryIds = matchingEnquiries.map((e) => e._id);
-  const touchpoints = await db
-    .collection<ICampaignTouchpointDoc>("campaign_touchpoints")
-    .find(
-      { enquiryId: { $in: matchingEnquiryIds } },
-      {
-        projection: {
-          _id: 1,
-          leadId: 1,
-          enquiryId: 1,
-          utm_source: 1,
-          utm_medium: 1,
-          utm_campaign: 1,
-          utm_content: 1,
-          utm_term: 1,
-          gclid: 1,
-          fbclid: 1,
-          landingPath: 1,
-          createdAt: 1,
-        },
-      }
-    )
-    .toArray();
-
-  const touchpointByEnquiryId = new Map<string, ICampaignTouchpointDoc>();
-  touchpoints.forEach((tp) => {
-    touchpointByEnquiryId.set(tp.enquiryId.toString(), tp);
-  });
-
-  // Calculate Attribution Metrics (Guaranteed Reconciliation)
-  let attributedEnquiriesCount = 0;
-  matchingEnquiries.forEach((enq) => {
-    const tp = touchpointByEnquiryId.get(enq._id.toString());
-    if (hasMeaningfulAttribution(tp)) {
-      attributedEnquiriesCount++;
-    }
-  });
-  const directEnquiriesCount = totalMatchingEnquiries - attributedEnquiriesCount;
-
-  // 7. Group matching enquiries by leadId to populate 1 row per contact
-  // Contacts are ordered by the timestamp of their latest matching enquiry
-  const leadGroupingMap = new Map<
-    string,
-    {
-      leadId: ObjectId;
-      latestEnquiry: IEnquiryDoc;
-      matchingCount: number;
-    }
-  >();
-
-  // matchingEnquiries are already sorted by createdAt
-  for (const enq of matchingEnquiries) {
-    const leadKey = enq.leadId.toString();
-    const existing = leadGroupingMap.get(leadKey);
-    if (!existing) {
-      leadGroupingMap.set(leadKey, {
-        leadId: enq.leadId,
-        latestEnquiry: enq,
-        matchingCount: 1,
-      });
-    } else {
-      existing.matchingCount += 1;
-      // If sorting is newest first, the first one encountered is already latest
-      // If sorting is oldest, the last one encountered is latest for display
-      if (params.sort === "newest" && enq.createdAt > existing.latestEnquiry.createdAt) {
-        existing.latestEnquiry = enq;
-      } else if (params.sort === "oldest" && enq.createdAt > existing.latestEnquiry.createdAt) {
-        existing.latestEnquiry = enq;
-      }
-    }
+  // 3. Build initial $match stage for enquiries collection
+  const enquiryMatch: Record<string, unknown> = {};
+  if (dateBounds.start && dateBounds.end) {
+    enquiryMatch.createdAt = {
+      $gte: dateBounds.start,
+      $lt: dateBounds.end,
+    };
   }
 
-  const groupedContacts = Array.from(leadGroupingMap.values());
-  // Sort contacts by latest matching enquiry timestamp with deterministic _id tie-breaker
-  groupedContacts.sort((a, b) => {
-    const timeDiff =
-      params.sort === "oldest"
-        ? a.latestEnquiry.createdAt.getTime() - b.latestEnquiry.createdAt.getTime()
-        : b.latestEnquiry.createdAt.getTime() - a.latestEnquiry.createdAt.getTime();
-    if (timeDiff !== 0) return timeDiff;
-    return a.leadId.toString().localeCompare(b.leadId.toString());
+  applyEnquiryFieldFilter(enquiryMatch, "interest", params.interest);
+  applyEnquiryFieldFilter(enquiryMatch, "consultationType", params.consultationType);
+  applyEnquiryFieldFilter(enquiryMatch, "contactMethod", params.contactMethod);
+  applyEnquiryFieldFilter(enquiryMatch, "callTimePreference", params.callTimePreference);
+  applyEnquiryFieldFilter(enquiryMatch, "preferredLanguage", params.preferredLanguage);
+  applyEnquiryFieldFilter(enquiryMatch, "city", params.city);
+  applyEnquiryFieldFilter(enquiryMatch, "savingsRange", params.savingsRange);
+
+  // 4. Construct aggregation pipeline starting on enquiries
+  const pipeline: any[] = [
+    { $match: enquiryMatch },
+    // Lookup associated contact from leads collection
+    {
+      $lookup: {
+        from: "leads",
+        localField: "leadId",
+        foreignField: "_id",
+        as: "contact",
+      },
+    },
+    {
+      $addFields: {
+        contactDoc: { $arrayElemAt: ["$contact", 0] },
+      },
+    },
+  ];
+
+  // 5. Complete server-side search across first-contact and matching enquiry details (no truncation!)
+  if (isNonEmptyString(params.search)) {
+    const searchClean = params.search.trim();
+    const searchReg = new RegExp(escapeRegex(searchClean), "i");
+    pipeline.push({
+      $match: {
+        $or: [
+          { name: { $regex: searchReg } },
+          { phone: { $regex: searchReg } },
+          { email: { $regex: searchReg } },
+          { "contactDoc.name": { $regex: searchReg } },
+          { "contactDoc.phone": { $regex: searchReg } },
+          { "contactDoc.email": { $regex: searchReg } },
+        ],
+      },
+    });
+  }
+
+  // 6. Lookup campaign touchpoint for this enquiry
+  pipeline.push(
+    {
+      $lookup: {
+        from: "campaign_touchpoints",
+        localField: "_id",
+        foreignField: "enquiryId",
+        as: "touchpoint",
+      },
+    },
+    {
+      $addFields: {
+        touchpointDoc: { $arrayElemAt: ["$touchpoint", 0] },
+      },
+    },
+    {
+      // Consistent meaningful attribution predicate: requires non-empty, non-whitespace string
+      $addFields: {
+        isAttributed: {
+          $or: ALLOWED_ATTRIBUTION_KEYS.map((key) => ({
+            $regexMatch: {
+              input: { $ifNull: [`$touchpointDoc.${key}`, ""] },
+              regex: "\\S",
+            },
+          })),
+        },
+      },
+    }
+  );
+
+  // 7. Attribution & UTM Filtering (Strict same-touchpoint filtering)
+  if (params.attributionType === "attributed") {
+    pipeline.push({ $match: { isAttributed: true } });
+  } else if (params.attributionType === "direct") {
+    pipeline.push({ $match: { isAttributed: false } });
+  }
+
+  if (isNonEmptyString(params.utm_source)) {
+    pipeline.push({
+      $match: {
+        "touchpointDoc.utm_source": {
+          $regex: new RegExp(`^${escapeRegex(params.utm_source.trim())}$`, "i"),
+        },
+      },
+    });
+  }
+  if (isNonEmptyString(params.utm_medium)) {
+    pipeline.push({
+      $match: {
+        "touchpointDoc.utm_medium": {
+          $regex: new RegExp(`^${escapeRegex(params.utm_medium.trim())}$`, "i"),
+        },
+      },
+    });
+  }
+  if (isNonEmptyString(params.utm_campaign)) {
+    pipeline.push({
+      $match: {
+        "touchpointDoc.utm_campaign": {
+          $regex: new RegExp(`^${escapeRegex(params.utm_campaign.trim())}$`, "i"),
+        },
+      },
+    });
+  }
+
+  // 8. Stream sort latest-first with deterministic _id tie-breaker
+  // Ensures representative enquiry per contact is ALWAYS the latest matching enquiry
+  pipeline.push({
+    $sort: { createdAt: -1, _id: -1 },
   });
 
-  const totalMatchingContacts = groupedContacts.length;
+  // 9. Group by leadId (Phone-grouped contact)
+  pipeline.push({
+    $group: {
+      _id: "$leadId",
+      matchingEnquiriesCount: { $sum: 1 },
+      attributedEnquiriesCount: {
+        $sum: { $cond: ["$isAttributed", 1, 0] },
+      },
+      latestEnquiry: { $first: "$$ROOT" },
+    },
+  });
 
-  // 8. Apply Pagination
-  const skip = (params.page - 1) * params.limit;
-  const paginatedContacts = groupedContacts.slice(skip, skip + params.limit);
+  // 10. Outer sort & pagination:
+  // "Oldest" reverses the ordering of the representative contacts, keeping each contact's
+  // representative enquiry as its latest matching one.
+  const outerSort: Record<string, 1 | -1> =
+    params.sort === "oldest"
+      ? { "latestEnquiry.createdAt": 1, _id: 1 }
+      : { "latestEnquiry.createdAt": -1, _id: -1 };
 
-  // 9. Fetch Contact (leads) documents for the paginated slice
-  const paginatedLeadIds = paginatedContacts.map((c) => c.leadId);
-  const leadsDocs = await db
-    .collection<ILeadDoc>("leads")
-    .find(
-      { _id: { $in: paginatedLeadIds } },
-      {
-        projection: {
-          _id: 1,
-          phone: 1,
-          name: 1,
-          email: 1,
-          firstSeenAt: 1,
-          lastActiveAt: 1,
-          totalEnquiries: 1,
+  const page = Math.max(1, params.page);
+  const limit = Math.max(1, params.limit);
+  const skip = (page - 1) * limit;
+
+  pipeline.push({
+    $facet: {
+      metadata: [
+        {
+          $group: {
+            _id: null,
+            matchingContacts: { $sum: 1 },
+            matchingEnquiries: { $sum: "$matchingEnquiriesCount" },
+            attributedEnquiries: { $sum: "$attributedEnquiriesCount" },
+          },
         },
-      }
-    )
-    .toArray();
+      ],
+      data: [{ $sort: outerSort }, { $skip: skip }, { $limit: limit }],
+    },
+  });
 
-  const leadsDocMap = new Map<string, ILeadDoc>();
-  leadsDocs.forEach((doc) => leadsDocMap.set(doc._id.toString(), doc));
+  // 11. Run bounded aggregation and facets query concurrently
+  const [[aggregationResult], facets] = await Promise.all([
+    db.collection("enquiries").aggregate(pipeline).toArray(),
+    getFilterFacets(db, dateBounds.start, dateBounds.end),
+  ]);
 
-  // 10. Transform into LeadListItem DTOs
-  const leads: LeadListItem[] = paginatedContacts.map((contact) => {
-    const leadDoc = leadsDocMap.get(contact.leadId.toString());
-    const enq = contact.latestEnquiry;
-    const tp = touchpointByEnquiryId.get(enq._id.toString());
-    const isAttributed = hasMeaningfulAttribution(tp);
+  const metadata = aggregationResult?.metadata?.[0];
+  const totalMatchingContacts = metadata?.matchingContacts ?? 0;
+  const totalMatchingEnquiries = metadata?.matchingEnquiries ?? 0;
+  const attributedEnquiriesCount = metadata?.attributedEnquiries ?? 0;
+  const directEnquiriesCount = totalMatchingEnquiries - attributedEnquiriesCount;
+
+  const rawData: any[] = aggregationResult?.data ?? [];
+
+  // 12. Assemble LeadListItem objects
+  const leads: LeadListItem[] = rawData.map((item) => {
+    const enq = item.latestEnquiry;
+    const contactDoc = enq?.contactDoc;
+    const tp = enq?.touchpointDoc;
+    const isAttributed = Boolean(enq?.isAttributed);
 
     return {
-      _id: contact.leadId.toString(),
-      phone: leadDoc?.phone || enq.phone || "",
-      firstSeenName: leadDoc?.name || enq.name || "",
-      firstSeenEmail: leadDoc?.email || enq.email || "",
-      firstSeenAt: leadDoc?.firstSeenAt ? leadDoc.firstSeenAt.toISOString() : enq.createdAt.toISOString(),
-      lastActiveAt: leadDoc?.lastActiveAt ? leadDoc.lastActiveAt.toISOString() : enq.createdAt.toISOString(),
-      totalEnquiries: leadDoc?.totalEnquiries || 1,
-      matchingEnquiriesCount: contact.matchingCount,
+      _id: item._id.toString(),
+      phone: contactDoc?.phone || enq?.phone || "",
+      firstSeenName: contactDoc?.name || enq?.name || "",
+      firstSeenEmail: contactDoc?.email || enq?.email || "",
+      firstSeenAt: contactDoc?.firstSeenAt
+        ? new Date(contactDoc.firstSeenAt).toISOString()
+        : enq?.createdAt
+        ? new Date(enq.createdAt).toISOString()
+        : new Date().toISOString(),
+      lastActiveAt: contactDoc?.lastActiveAt
+        ? new Date(contactDoc.lastActiveAt).toISOString()
+        : enq?.createdAt
+        ? new Date(enq.createdAt).toISOString()
+        : new Date().toISOString(),
+      totalEnquiries: contactDoc?.totalEnquiries || item.matchingEnquiriesCount || 1,
+      matchingEnquiriesCount: item.matchingEnquiriesCount,
       latestMatchingEnquiry: {
         id: enq._id.toString(),
+        schemaVersion:
+          typeof enq.schemaVersion === "number" ? enq.schemaVersion : undefined,
         name: enq.name,
+        phone: enq.phone,
         email: enq.email,
         interest: enq.interest,
+        consultationType:
+          typeof enq.consultationType === "string" ? enq.consultationType : null,
+        contactMethod:
+          typeof enq.contactMethod === "string" ? enq.contactMethod : null,
+        callTimePreference:
+          typeof enq.callTimePreference === "string"
+            ? enq.callTimePreference
+            : null,
+        preferredLanguage:
+          typeof enq.preferredLanguage === "string"
+            ? enq.preferredLanguage
+            : null,
+        city: typeof enq.city === "string" ? enq.city : null,
+        savingsRange:
+          typeof enq.savingsRange === "string" ? enq.savingsRange : null,
+        consent: typeof enq.consent === "boolean" ? enq.consent : undefined,
         status: enq.status,
-        createdAt: enq.createdAt.toISOString(),
+        createdAt:
+          enq.createdAt instanceof Date
+            ? enq.createdAt.toISOString()
+            : String(enq.createdAt),
       },
       latestMatchingTouchpoint: tp
         ? {
@@ -371,8 +364,6 @@ export async function getDashboardData(
     };
   });
 
-  const facets = await getFilterFacets(db, dateBounds.start, dateBounds.end);
-
   return {
     leads,
     total: totalMatchingContacts,
@@ -387,7 +378,9 @@ export async function getDashboardData(
 }
 
 /**
- * Bounded facets query with limit 50 on distinct dynamic campaign strings.
+ * Bounded facets query with limit 50 on distinct dynamic strings (cities, UTM tags).
+ * Condition 3: Includes "In person" in contactMethods if historical records contain it.
+ * Condition 8: Does NOT swallow database errors into empty arrays; allows honest failure.
  */
 export async function getFilterFacets(
   db: Db,
@@ -399,14 +392,31 @@ export async function getFilterFacets(
     dateMatch.createdAt = { $gte: startDate, $lt: endDate };
   }
 
-  const [sources, mediums, campaigns] = await Promise.all([
+  // Check if historical "In person" records exist (unswallowed count)
+  const inPersonCount = await db
+    .collection("enquiries")
+    .countDocuments({ contactMethod: "In person" });
+  const hasHistoricalInPerson = inPersonCount > 0;
+
+  const [cities, sources, mediums, campaigns] = await Promise.all([
+    getTopValues(db, "enquiries", "city", dateMatch, 50),
     getTopValues(db, "campaign_touchpoints", "utm_source", dateMatch, 50),
     getTopValues(db, "campaign_touchpoints", "utm_medium", dateMatch, 50),
     getTopValues(db, "campaign_touchpoints", "utm_campaign", dateMatch, 50),
   ]);
 
+  const contactMethods = hasHistoricalInPerson
+    ? [...ALL_DISPLAYABLE_CONTACT_METHODS]
+    : [...ALLOWED_CONTACT_METHODS];
+
   return {
     interests: [...ALLOWED_INTERESTS],
+    consultationTypes: [...ALLOWED_CONSULTATION_TYPES],
+    contactMethods,
+    callTimePreferences: [...ALLOWED_CALL_TIME_PREFERENCES],
+    languages: [...ALLOWED_PREFERRED_LANGUAGES],
+    savingsRanges: [...ALLOWED_SAVINGS_RANGES],
+    cities,
     sources,
     mediums,
     campaigns,
@@ -420,37 +430,35 @@ async function getTopValues(
   dateMatch: Record<string, unknown>,
   limit: number
 ): Promise<string[]> {
-  try {
-    const results = await db
-      .collection(collectionName)
-      .aggregate([
-        {
-          $match: {
-            ...dateMatch,
-            [field]: { $type: "string", $gt: "" },
-          },
+  const results = await db
+    .collection(collectionName)
+    .aggregate([
+      {
+        $match: {
+          ...dateMatch,
+          [field]: { $type: "string", $regex: /\S/ },
         },
-        {
-          $group: {
-            _id: `$${field}`,
-            count: { $sum: 1 },
-          },
+      },
+      {
+        $group: {
+          _id: `$${field}`,
+          count: { $sum: 1 },
         },
-        { $sort: { count: -1 } },
-        { $limit: limit },
-      ])
-      .toArray();
+      },
+      { $sort: { count: -1 } },
+      { $limit: limit },
+    ])
+    .toArray();
 
-    return results
-      .map((r) => r._id)
-      .filter((val): val is string => typeof val === "string" && val.trim().length > 0);
-  } catch {
-    return [];
-  }
+  return results
+    .map((r) => r._id)
+    .filter((val): val is string => typeof val === "string" && val.trim().length > 0);
 }
 
 /**
  * Fetches single lead details with paginated enquiry and touchpoint history.
+ * Preserves exact submitted name, phone, email, and consultation preferences
+ * for each individual enquiry.
  */
 export async function getLeadDetail(
   db: Db,
@@ -496,16 +504,24 @@ export async function getLeadDetail(
       {
         projection: {
           _id: 1,
+          schemaVersion: 1,
           name: 1,
           phone: 1,
           email: 1,
           interest: 1,
+          consultationType: 1,
+          contactMethod: 1,
+          callTimePreference: 1,
+          preferredLanguage: 1,
+          city: 1,
+          savingsRange: 1,
+          consent: 1,
           status: 1,
           createdAt: 1,
         },
       }
     )
-    .sort({ createdAt: -1 })
+    .sort({ createdAt: -1, _id: -1 })
     .skip(skip)
     .limit(limit)
     .toArray();
@@ -541,12 +557,33 @@ export async function getLeadDetail(
     return {
       enquiry: {
         _id: enq._id.toString(),
+        schemaVersion:
+          typeof enq.schemaVersion === "number" ? enq.schemaVersion : undefined,
         name: enq.name,
         phone: enq.phone,
         email: enq.email,
         interest: enq.interest,
+        consultationType:
+          typeof enq.consultationType === "string" ? enq.consultationType : null,
+        contactMethod:
+          typeof enq.contactMethod === "string" ? enq.contactMethod : null,
+        callTimePreference:
+          typeof enq.callTimePreference === "string"
+            ? enq.callTimePreference
+            : null,
+        preferredLanguage:
+          typeof enq.preferredLanguage === "string"
+            ? enq.preferredLanguage
+            : null,
+        city: typeof enq.city === "string" ? enq.city : null,
+        savingsRange:
+          typeof enq.savingsRange === "string" ? enq.savingsRange : null,
+        consent: typeof enq.consent === "boolean" ? enq.consent : undefined,
         status: enq.status,
-        createdAt: enq.createdAt.toISOString(),
+        createdAt:
+          enq.createdAt instanceof Date
+            ? enq.createdAt.toISOString()
+            : String(enq.createdAt),
       },
       touchpoint: tp
         ? {
@@ -558,7 +595,10 @@ export async function getLeadDetail(
             gclid: tp.gclid,
             fbclid: tp.fbclid,
             landingPath: tp.landingPath,
-            createdAt: tp.createdAt.toISOString(),
+            createdAt:
+              tp.createdAt instanceof Date
+                ? tp.createdAt.toISOString()
+                : String(tp.createdAt),
           }
         : null,
     };
@@ -570,8 +610,14 @@ export async function getLeadDetail(
       phone: contact.phone,
       name: contact.name,
       email: contact.email,
-      firstSeenAt: contact.firstSeenAt.toISOString(),
-      lastActiveAt: contact.lastActiveAt.toISOString(),
+      firstSeenAt:
+        contact.firstSeenAt instanceof Date
+          ? contact.firstSeenAt.toISOString()
+          : String(contact.firstSeenAt),
+      lastActiveAt:
+        contact.lastActiveAt instanceof Date
+          ? contact.lastActiveAt.toISOString()
+          : String(contact.lastActiveAt),
       totalEnquiries: contact.totalEnquiries,
     },
     history,

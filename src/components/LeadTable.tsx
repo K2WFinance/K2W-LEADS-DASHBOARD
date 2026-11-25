@@ -3,6 +3,10 @@
 import React from "react";
 import { LeadListItem } from "@/types/dashboard";
 import { formatIstDateTime } from "@/lib/timezone";
+import {
+  formatConsultationType,
+  formatContactMethod,
+} from "@/lib/consultationFormatters";
 import styles from "./LeadTable.module.css";
 
 interface LeadTableProps {
@@ -33,7 +37,7 @@ export default function LeadTable({
                 <th className={styles.th}>Contact (First Seen)</th>
                 <th className={styles.th}>Latest Matching Submission</th>
                 <th className={styles.th}>Attribution</th>
-                <th className={styles.th}>Latest Touchpoint</th>
+                <th className={styles.th}>Campaign Touchpoint</th>
                 <th className={styles.th}>Action</th>
               </tr>
             </thead>
@@ -84,10 +88,14 @@ export default function LeadTable({
               const rowNum = (page - 1) * limit + idx + 1;
               const enq = lead.latestMatchingEnquiry;
               const tp = lead.latestMatchingTouchpoint;
+              const ver = enq?.schemaVersion;
+
               const isDifferentName =
                 enq &&
                 lead.firstSeenName &&
                 enq.name.trim().toLowerCase() !== lead.firstSeenName.trim().toLowerCase();
+
+              const methodInfo = formatContactMethod(enq?.contactMethod, ver);
 
               return (
                 <tr
@@ -117,17 +125,35 @@ export default function LeadTable({
                     </div>
                   </td>
 
-                  {/* Latest Matching Submission */}
+                  {/* Latest Matching Submission with V2 Badges */}
                   <td className={styles.td}>
                     <div className={styles.submissionInfo}>
-                      <span className={styles.goalBadge}>{enq?.interest || "General Consultation"}</span>
+                      <div className={styles.badgeRow}>
+                        <span className={styles.goalBadge}>
+                          {enq?.interest || "General Consultation"}
+                        </span>
+                        {enq?.consultationType && (
+                          <span className={styles.typeBadge}>
+                            {formatConsultationType(enq.consultationType, ver)}
+                          </span>
+                        )}
+                        {enq?.contactMethod && (
+                          <span className={styles.methodBadge}>
+                            {methodInfo.text}
+                            {methodInfo.isLegacy && (
+                              <span className={styles.legacyTag}>Legacy</span>
+                            )}
+                          </span>
+                        )}
+                      </div>
+
                       {isDifferentName && (
                         <span className={styles.sharedNotice}>
                           Enquiry name: {enq.name}
                         </span>
                       )}
                       <span className={styles.dateSub}>
-                        Submitted: {formatIstDateTime(enq.createdAt)}
+                        Submitted: {enq?.createdAt ? formatIstDateTime(enq.createdAt) : "Not available"}
                       </span>
                       <span className={styles.dateSub}>
                         Total submissions: {lead.totalEnquiries} ({lead.matchingEnquiriesCount} matching)

@@ -1,5 +1,13 @@
 import { ObjectId } from "mongodb";
-import { DateRangePreset, PageLimit, GoalInterest } from "@/lib/constants";
+import {
+  DateRangePreset,
+  GoalInterest,
+  ConsultationType,
+  ContactMethod,
+  CallTimePreference,
+  PreferredLanguage,
+  SavingsRange,
+} from "@/lib/constants";
 
 // 1. Raw Database Document Interfaces
 export interface ILeadDoc {
@@ -14,14 +22,21 @@ export interface ILeadDoc {
 
 export interface IEnquiryDoc {
   _id: ObjectId;
+  schemaVersion?: number;
   leadId: ObjectId;
   idempotencyKey?: string;
   payloadFingerprint?: string;
   name: string;
   phone: string;
   email: string;
+  consultationType?: ConsultationType | string;
   interest: GoalInterest | string;
-  consent: boolean;
+  contactMethod?: ContactMethod | string;
+  callTimePreference?: CallTimePreference | string;
+  preferredLanguage?: PreferredLanguage | string;
+  city?: string;
+  savingsRange?: SavingsRange | string;
+  consent?: boolean;
   status: string;
   createdAt: Date;
 }
@@ -53,9 +68,18 @@ export interface LeadListItem {
   matchingEnquiriesCount: number;
   latestMatchingEnquiry: {
     id: string;
+    schemaVersion?: number;
     name: string;
+    phone?: string;
     email: string;
     interest: string;
+    consultationType?: string | null;
+    contactMethod?: string | null;
+    callTimePreference?: string | null;
+    preferredLanguage?: string | null;
+    city?: string | null;
+    savingsRange?: string | null;
+    consent?: boolean;
     status: string;
     createdAt: string;
   };
@@ -80,6 +104,12 @@ export interface SummaryMetrics {
 
 export interface FilterFacets {
   interests: string[];
+  consultationTypes: string[];
+  contactMethods: string[];
+  callTimePreferences: string[];
+  languages: string[];
+  savingsRanges: string[];
+  cities: string[];
   sources: string[];
   mediums: string[];
   campaigns: string[];
@@ -91,6 +121,12 @@ export interface LeadsQueryParams {
   endDate?: string;
   search?: string;
   interest?: string;
+  consultationType?: string;
+  contactMethod?: string;
+  callTimePreference?: string;
+  preferredLanguage?: string;
+  city?: string;
+  savingsRange?: string;
   attributionType?: "all" | "attributed" | "direct";
   utm_source?: string;
   utm_medium?: string;
@@ -113,6 +149,7 @@ export interface LeadsApiResponse {
     serverTimeIST: string;
   };
   error?: string;
+  details?: unknown;
 }
 
 export interface LeadDetailItem {
@@ -128,10 +165,18 @@ export interface LeadDetailItem {
   history: Array<{
     enquiry: {
       _id: string;
+      schemaVersion?: number;
       name: string;
       phone: string;
       email: string;
       interest: string;
+      consultationType?: string | null;
+      contactMethod?: string | null;
+      callTimePreference?: string | null;
+      preferredLanguage?: string | null;
+      city?: string | null;
+      savingsRange?: string | null;
+      consent?: boolean;
       status: string;
       createdAt: string;
     };
@@ -150,10 +195,4 @@ export interface LeadDetailItem {
   totalEnquiries: number;
   page: number;
   totalPages: number;
-}
-
-export interface LeadDetailApiResponse {
-  success: boolean;
-  data?: LeadDetailItem;
-  error?: string;
 }

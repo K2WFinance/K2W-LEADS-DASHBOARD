@@ -24,40 +24,48 @@ export default function DashboardClient() {
   const [startDate, setStartDate] = useState<string | undefined>(undefined);
   const [endDate, setEndDate] = useState<string | undefined>(undefined);
 
-  // 2. Structured filter states
+  // 2. Primary structured filter states
   const [search, setSearch] = useState("");
   const [interest, setInterest] = useState("");
+  const [consultationType, setConsultationType] = useState("");
+  const [contactMethod, setContactMethod] = useState("");
   const [attributionType, setAttributionType] = useState<"all" | "attributed" | "direct">("all");
+  const [sort, setSort] = useState<"newest" | "oldest">("newest");
+
+  // 3. Advanced filter states
+  const [callTimePreference, setCallTimePreference] = useState("");
+  const [preferredLanguage, setPreferredLanguage] = useState("");
+  const [city, setCity] = useState("");
+  const [savingsRange, setSavingsRange] = useState("");
   const [utm_source, setUtmSource] = useState("");
   const [utm_medium, setUtmMedium] = useState("");
   const [utm_campaign, setUtmCampaign] = useState("");
-  const [sort, setSort] = useState<"newest" | "oldest">("newest");
 
-  // 3. Pagination state
+  // 4. Pagination state
   const [page, setPage] = useState(1);
   const [limit, setLimit] = useState<PageLimit>(DEFAULT_PAGE_LIMIT);
 
-  // 4. Data states
+  // 5. Data states
   const [leads, setLeads] = useState<LeadListItem[]>([]);
   const [total, setTotal] = useState(0);
   const [summary, setSummary] = useState<SummaryMetrics | null>(null);
   const [facets, setFacets] = useState<FilterFacets | null>(null);
   const [lastUpdated, setLastUpdated] = useState<string | null>(null);
 
-  // 5. Loading and status states
+  // 6. Loading and status states
   const [isLoading, setIsLoading] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [staleWarning, setStaleWarning] = useState<string | null>(null);
 
-  // 6. Lead Detail Drawer state
+  // 7. Lead Detail Drawer state
   const [selectedLeadId, setSelectedLeadId] = useState<string | null>(null);
 
-  // 7. Manual refresh trigger counter
+  // 8. Manual refresh trigger counter
   const [refreshTrigger, setRefreshTrigger] = useState(0);
 
   // Sync loading state during render when query parameters change (React 19 pattern)
   const [prevQueryKey, setPrevQueryKey] = useState("");
-  const currentQueryKey = `${range}|${startDate}|${endDate}|${search}|${interest}|${attributionType}|${utm_source}|${utm_medium}|${utm_campaign}|${sort}|${page}|${limit}|${refreshTrigger}`;
+  const currentQueryKey = `${range}|${startDate}|${endDate}|${search}|${interest}|${consultationType}|${contactMethod}|${callTimePreference}|${preferredLanguage}|${city}|${savingsRange}|${attributionType}|${utm_source}|${utm_medium}|${utm_campaign}|${sort}|${page}|${limit}|${refreshTrigger}`;
 
   if (prevQueryKey !== currentQueryKey) {
     setPrevQueryKey(currentQueryKey);
@@ -65,7 +73,7 @@ export default function DashboardClient() {
     setStaleWarning(null);
   }
 
-  // Ref to track lastUpdated without making it a fetch dependency (prevents fetch-effect loops)
+  // Ref to track lastUpdated without making it a fetch dependency
   const lastUpdatedRef = useRef<string | null>(null);
   const abortControllerRef = useRef<AbortController | null>(null);
 
@@ -89,6 +97,12 @@ export default function DashboardClient() {
         }
         if (search.trim()) queryParams.set("search", search.trim());
         if (interest) queryParams.set("interest", interest);
+        if (consultationType) queryParams.set("consultationType", consultationType);
+        if (contactMethod) queryParams.set("contactMethod", contactMethod);
+        if (callTimePreference) queryParams.set("callTimePreference", callTimePreference);
+        if (preferredLanguage) queryParams.set("preferredLanguage", preferredLanguage);
+        if (city) queryParams.set("city", city);
+        if (savingsRange) queryParams.set("savingsRange", savingsRange);
         if (attributionType !== "all") queryParams.set("attributionType", attributionType);
         if (utm_source) queryParams.set("utm_source", utm_source);
         if (utm_medium) queryParams.set("utm_medium", utm_medium);
@@ -130,6 +144,9 @@ export default function DashboardClient() {
           setStaleWarning(`Failed to refresh latest leads: ${msg}. Showing previously loaded results.`);
         } else {
           setErrorMessage(msg);
+          setLeads([]);
+          setTotal(0);
+          setSummary(null);
         }
       } finally {
         if (!ignore) {
@@ -138,7 +155,7 @@ export default function DashboardClient() {
       }
     }
 
-    void loadData();
+    loadData();
 
     return () => {
       ignore = true;
@@ -150,6 +167,12 @@ export default function DashboardClient() {
     endDate,
     search,
     interest,
+    consultationType,
+    contactMethod,
+    callTimePreference,
+    preferredLanguage,
+    city,
+    savingsRange,
     attributionType,
     utm_source,
     utm_medium,
@@ -160,72 +183,112 @@ export default function DashboardClient() {
     refreshTrigger,
   ]);
 
-  // Handlers for Date Range changes
+  // Filter change handlers that reset page to 1
   const handleRangeChange = (
     newRange: DateRangePreset,
-    start?: string,
-    end?: string
+    newStart?: string,
+    newEnd?: string
   ) => {
     setRange(newRange);
-    setStartDate(start);
-    setEndDate(end);
+    setStartDate(newStart);
+    setEndDate(newEnd);
     setPage(1);
   };
 
-  const handleSearchChange = (newSearch: string) => {
-    setSearch(newSearch);
+  const handleSearchChange = (val: string) => {
+    setSearch(val);
     setPage(1);
   };
 
-  const handleInterestChange = (newInterest: string) => {
-    setInterest(newInterest);
+  const handleInterestChange = (val: string) => {
+    setInterest(val);
     setPage(1);
   };
 
-  const handleAttributionTypeChange = (newType: "all" | "attributed" | "direct") => {
-    setAttributionType(newType);
+  const handleConsultationTypeChange = (val: string) => {
+    setConsultationType(val);
     setPage(1);
   };
 
-  const handleUtmSourceChange = (newSource: string) => {
-    setUtmSource(newSource);
+  const handleContactMethodChange = (val: string) => {
+    setContactMethod(val);
     setPage(1);
   };
 
-  const handleUtmMediumChange = (newMedium: string) => {
-    setUtmMedium(newMedium);
+  const handleCallTimePreferenceChange = (val: string) => {
+    setCallTimePreference(val);
     setPage(1);
   };
 
-  const handleUtmCampaignChange = (newCampaign: string) => {
-    setUtmCampaign(newCampaign);
+  const handlePreferredLanguageChange = (val: string) => {
+    setPreferredLanguage(val);
     setPage(1);
   };
 
-  const handleSortChange = (newSort: "newest" | "oldest") => {
-    setSort(newSort);
+  const handleCityChange = (val: string) => {
+    setCity(val);
+    setPage(1);
+  };
+
+  const handleSavingsRangeChange = (val: string) => {
+    setSavingsRange(val);
+    setPage(1);
+  };
+
+  const handleAttributionTypeChange = (val: "all" | "attributed" | "direct") => {
+    setAttributionType(val);
+    setPage(1);
+  };
+
+  const handleUtmSourceChange = (val: string) => {
+    setUtmSource(val);
+    setPage(1);
+  };
+
+  const handleUtmMediumChange = (val: string) => {
+    setUtmMedium(val);
+    setPage(1);
+  };
+
+  const handleUtmCampaignChange = (val: string) => {
+    setUtmCampaign(val);
+    setPage(1);
+  };
+
+  const handleSortChange = (val: "newest" | "oldest") => {
+    setSort(val);
     setPage(1);
   };
 
   const handleClearFilters = () => {
     setSearch("");
     setInterest("");
+    setConsultationType("");
+    setContactMethod("");
+    setCallTimePreference("");
+    setPreferredLanguage("");
+    setCity("");
+    setSavingsRange("");
     setAttributionType("all");
     setUtmSource("");
     setUtmMedium("");
     setUtmCampaign("");
-    setSort("newest");
     setPage(1);
   };
 
   const hasActiveFilters = Boolean(
-    search.trim() ||
+    search ||
       interest ||
+      consultationType ||
+      contactMethod ||
+      callTimePreference ||
+      preferredLanguage ||
+      city ||
+      savingsRange ||
       attributionType !== "all" ||
       utm_source ||
       utm_medium ||
-      utm_campaign ||
-      sort !== "newest"
+      utm_campaign
   );
 
   const buildExportUrl = () => {
@@ -237,6 +300,12 @@ export default function DashboardClient() {
     }
     if (search.trim()) params.set("search", search.trim());
     if (interest) params.set("interest", interest);
+    if (consultationType) params.set("consultationType", consultationType);
+    if (contactMethod) params.set("contactMethod", contactMethod);
+    if (callTimePreference) params.set("callTimePreference", callTimePreference);
+    if (preferredLanguage) params.set("preferredLanguage", preferredLanguage);
+    if (city) params.set("city", city);
+    if (savingsRange) params.set("savingsRange", savingsRange);
     if (attributionType !== "all") params.set("attributionType", attributionType);
     if (utm_source) params.set("utm_source", utm_source);
     if (utm_medium) params.set("utm_medium", utm_medium);
@@ -294,8 +363,20 @@ export default function DashboardClient() {
         onSearchChange={handleSearchChange}
         interest={interest}
         onInterestChange={handleInterestChange}
+        consultationType={consultationType}
+        onConsultationTypeChange={handleConsultationTypeChange}
+        contactMethod={contactMethod}
+        onContactMethodChange={handleContactMethodChange}
         attributionType={attributionType}
         onAttributionTypeChange={handleAttributionTypeChange}
+        callTimePreference={callTimePreference}
+        onCallTimePreferenceChange={handleCallTimePreferenceChange}
+        preferredLanguage={preferredLanguage}
+        onPreferredLanguageChange={handlePreferredLanguageChange}
+        city={city}
+        onCityChange={handleCityChange}
+        savingsRange={savingsRange}
+        onSavingsRangeChange={handleSavingsRangeChange}
         utm_source={utm_source}
         onUtmSourceChange={handleUtmSourceChange}
         utm_medium={utm_medium}

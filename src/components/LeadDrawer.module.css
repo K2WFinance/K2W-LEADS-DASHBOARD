@@ -1,26 +1,23 @@
 .backdrop {
   position: fixed;
-  top: 0;
-  left: 0;
-  right: 0;
-  bottom: 0;
-  background-color: rgba(11, 31, 60, 0.45);
+  inset: 0;
+  background: rgba(11, 31, 60, 0.45);
   backdrop-filter: blur(2px);
-  z-index: 1000;
+  z-index: 100;
   display: flex;
   justify-content: flex-end;
   animation: fadeIn 0.2s ease-out;
 }
 
 .drawer {
-  width: 100%;
-  max-width: 580px;
-  height: 100%;
   background: var(--white);
-  box-shadow: -4px 0 24px rgba(11, 31, 60, 0.15);
+  width: 100%;
+  max-width: 640px;
+  height: 100%;
   display: flex;
   flex-direction: column;
-  animation: slideIn 0.25s ease-out;
+  box-shadow: -4px 0 24px rgba(11, 31, 60, 0.15);
+  animation: slideIn 0.25s cubic-bezier(0.16, 1, 0.3, 1);
   overflow-y: auto;
 }
 
@@ -28,17 +25,19 @@
   padding: 20px 24px;
   border-bottom: 1px solid var(--line);
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   justify-content: space-between;
-  background: var(--white);
+  gap: 16px;
   position: sticky;
   top: 0;
+  background: var(--white);
   z-index: 10;
 }
 
 .titleArea {
   display: flex;
   flex-direction: column;
+  gap: 4px;
 }
 
 .title {
@@ -51,24 +50,33 @@
 .subtitle {
   font-size: 12px;
   color: var(--muted);
-  margin: 2px 0 0;
+  margin: 0;
 }
 
 .closeButton {
-  padding: 8px;
+  background: transparent;
+  border: 1px solid var(--line);
   border-radius: 6px;
-  color: var(--muted);
-  font-size: 18px;
-  line-height: 1;
+  width: 32px;
+  height: 32px;
   display: flex;
   align-items: center;
   justify-content: center;
+  font-size: 14px;
+  color: var(--muted);
+  cursor: pointer;
   transition: all 0.15s ease;
+  flex-shrink: 0;
 }
 
 .closeButton:hover {
   background: var(--ice);
-  color: var(--ink);
+  color: var(--navy);
+}
+
+.closeButton:focus-visible {
+  outline: 2px solid var(--blue);
+  outline-offset: 2px;
 }
 
 .content {
@@ -79,19 +87,16 @@
 }
 
 .contactOverview {
-  background: var(--ice);
+  background: var(--ice-subtle);
   border: 1px solid var(--line);
-  border-radius: 10px;
+  border-radius: 8px;
   padding: 16px;
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
 }
 
 .overviewGrid {
   display: grid;
   grid-template-columns: 1fr 1fr;
-  gap: 10px 16px;
+  gap: 12px 16px;
 }
 
 .dataItem {
@@ -105,20 +110,21 @@
   font-weight: 600;
   color: var(--muted);
   text-transform: uppercase;
-  letter-spacing: 0.03em;
+  letter-spacing: 0.02em;
 }
 
 .itemValue {
   font-size: 13px;
-  font-weight: 600;
-  color: var(--navy);
+  color: var(--ink);
+  font-weight: 500;
+  word-break: break-all;
 }
 
 .sectionHeading {
-  font-size: 15px;
+  font-size: 14px;
   font-weight: 700;
   color: var(--navy);
-  margin: 0 0 12px;
+  margin-bottom: 12px;
 }
 
 .timeline {
@@ -131,22 +137,29 @@
   background: var(--white);
   border: 1px solid var(--line);
   border-radius: 8px;
-  padding: 14px 16px;
+  padding: 16px;
   display: flex;
   flex-direction: column;
-  gap: 10px;
-  border-left: 3px solid var(--blue);
+  gap: 12px;
+  box-shadow: 0 1px 2px rgba(11, 31, 60, 0.03);
 }
 
 .cardHeader {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  flex-wrap: wrap;
+  border-bottom: 1px solid var(--ice);
+  padding-bottom: 8px;
+}
+
+.headerBadges {
+  display: flex;
+  align-items: center;
   gap: 6px;
 }
 
 .interestBadge {
+  display: inline-block;
   padding: 2px 8px;
   background: var(--ice);
   border: 1px solid var(--line);
@@ -154,6 +167,28 @@
   font-size: 12px;
   font-weight: 600;
   color: var(--navy);
+}
+
+.versionBadgeV2 {
+  font-size: 10px;
+  font-weight: 700;
+  text-transform: uppercase;
+  background: #eef4ff;
+  color: var(--blue-dark);
+  border: 1px solid #c7dcfe;
+  padding: 1px 5px;
+  border-radius: 4px;
+}
+
+.versionBadgeLegacy {
+  font-size: 10px;
+  font-weight: 700;
+  text-transform: uppercase;
+  background: #fef3c7;
+  color: #92400e;
+  border: 1px solid #fde68a;
+  padding: 1px 5px;
+  border-radius: 4px;
 }
 
 .timeBadge {
@@ -164,8 +199,53 @@
 .submissionDetails {
   display: grid;
   grid-template-columns: 1fr 1fr;
-  gap: 8px;
+  gap: 8px 14px;
   font-size: 12px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  padding: 12px;
+}
+
+.detailRow {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.fieldLabel {
+  font-size: 10.5px;
+  font-weight: 600;
+  color: var(--muted);
+  text-transform: uppercase;
+  letter-spacing: 0.02em;
+}
+
+.fieldValue {
+  font-size: 12.5px;
+  color: var(--ink);
+  font-weight: 500;
+}
+
+.consentAgreed {
+  color: #15803d;
+  font-weight: 600;
+}
+
+.consentOther {
+  color: #b45309;
+  font-weight: 600;
+}
+
+.legacyInlineBadge {
+  background: #fef3c7;
+  color: #92400e;
+  border-radius: 4px;
+  padding: 1px 4px;
+  font-size: 9px;
+  font-weight: 700;
+  text-transform: uppercase;
+  margin-left: 4px;
 }
 
 .touchpointBox {
@@ -173,7 +253,7 @@
   border: 1px dashed var(--line);
   border-radius: 6px;
   padding: 10px 12px;
-  margin-top: 4px;
+  margin-top: 2px;
 }
 
 .touchpointTitle {

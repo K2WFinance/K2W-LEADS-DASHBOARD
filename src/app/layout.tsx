@@ -5,6 +5,9 @@ import "./globals.css";
 export const metadata: Metadata = {
   title: "K2WFINANCE — Leads Dashboard",
   description: "Internal lead viewer and campaign attribution analytics for K2WFINANCE.",
+  icons: {
+    icon: "/assets/k2wfinance-logo.png",
+  },
   robots: {
     index: false,
     follow: false,

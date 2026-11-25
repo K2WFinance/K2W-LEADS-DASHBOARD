@@ -3,6 +3,15 @@
 import React, { useEffect, useState, useRef } from "react";
 import { LeadDetailItem } from "@/types/dashboard";
 import { formatIstDateTime } from "@/lib/timezone";
+import {
+  formatConsultationType,
+  formatContactMethod,
+  formatCallTimePreference,
+  formatPreferredLanguage,
+  formatCity,
+  formatSavingsRange,
+  formatConsentStatus,
+} from "@/lib/consultationFormatters";
 import styles from "./LeadDrawer.module.css";
 
 interface LeadDrawerProps {
@@ -187,98 +196,174 @@ export default function LeadDrawer({ leadId, onClose }: LeadDrawerProps) {
                 Enquiry History ({detail.history.length})
               </h3>
               <div className={styles.timeline}>
-                {detail.history.map((item) => (
-                  <div key={item.enquiry._id} className={styles.timelineCard}>
-                    <div className={styles.cardHeader}>
-                      <span className={styles.interestBadge}>
-                        {item.enquiry.interest}
-                      </span>
-                      <span className={styles.timeBadge}>
-                        {formatIstDateTime(item.enquiry.createdAt)}
-                      </span>
-                    </div>
+                {detail.history.map((item) => {
+                  const ver = item.enquiry.schemaVersion;
+                  const methodInfo = formatContactMethod(item.enquiry.contactMethod, ver);
 
-                    <div className={styles.submissionDetails}>
-                      <div>
-                        <span className={styles.itemLabel}>Submission Name: </span>
-                        <span>{item.enquiry.name}</span>
-                      </div>
-                      <div>
-                        <span className={styles.itemLabel}>Email: </span>
-                        <span>{item.enquiry.email}</span>
-                      </div>
-                      <div>
-                        <span className={styles.itemLabel}>Status: </span>
-                        <span>{item.enquiry.status}</span>
-                      </div>
-                    </div>
-
-                    {/* Linked Campaign Touchpoint */}
-                    {item.touchpoint ? (
-                      <div className={styles.touchpointBox}>
-                        <div className={styles.touchpointTitle}>
-                          Attribution Touchpoint
-                        </div>
-                        <div className={styles.utmList}>
-                          {item.touchpoint.utm_source && (
-                            <div>
-                              <span className={styles.utmKey}>Source: </span>
-                              {item.touchpoint.utm_source}
-                            </div>
-                          )}
-                          {item.touchpoint.utm_medium && (
-                            <div>
-                              <span className={styles.utmKey}>Medium: </span>
-                              {item.touchpoint.utm_medium}
-                            </div>
-                          )}
-                          {item.touchpoint.utm_campaign && (
-                            <div>
-                              <span className={styles.utmKey}>Campaign: </span>
-                              {item.touchpoint.utm_campaign}
-                            </div>
-                          )}
-                          {item.touchpoint.utm_content && (
-                            <div>
-                              <span className={styles.utmKey}>Content: </span>
-                              {item.touchpoint.utm_content}
-                            </div>
-                          )}
-                          {item.touchpoint.utm_term && (
-                            <div>
-                              <span className={styles.utmKey}>Term: </span>
-                              {item.touchpoint.utm_term}
-                            </div>
-                          )}
-                          {item.touchpoint.gclid && (
-                            <div>
-                              <span className={styles.utmKey}>Google Click ID: </span>
-                              {item.touchpoint.gclid}
-                            </div>
-                          )}
-                          {item.touchpoint.fbclid && (
-                            <div>
-                              <span className={styles.utmKey}>Meta Click ID: </span>
-                              {item.touchpoint.fbclid}
-                            </div>
-                          )}
-                          {item.touchpoint.landingPath && (
-                            <div>
-                              <span className={styles.utmKey}>Landing Path: </span>
-                              {item.touchpoint.landingPath}
-                            </div>
+                  return (
+                    <div key={item.enquiry._id} className={styles.timelineCard}>
+                      <div className={styles.cardHeader}>
+                        <div className={styles.headerBadges}>
+                          <span className={styles.interestBadge}>
+                            {item.enquiry.interest}
+                          </span>
+                          {ver === 2 ? (
+                            <span className={styles.versionBadgeV2}>v2</span>
+                          ) : (
+                            <span className={styles.versionBadgeLegacy}>Legacy</span>
                           )}
                         </div>
-                      </div>
-                    ) : (
-                      <div className={styles.touchpointBox}>
-                        <span style={{ color: "var(--muted)", fontSize: "11px" }}>
-                          No attribution touchpoint linked (Direct / Organic Traffic)
+                        <span className={styles.timeBadge}>
+                          {formatIstDateTime(item.enquiry.createdAt)}
                         </span>
                       </div>
-                    )}
-                  </div>
-                ))}
+
+                      {/* Consultation Submission Attributes Grid */}
+                      <div className={styles.submissionDetails}>
+                        <div className={styles.detailRow}>
+                          <span className={styles.fieldLabel}>Submission Name:</span>
+                          <span className={styles.fieldValue}>
+                            {item.enquiry.name || "Not provided"}
+                          </span>
+                        </div>
+                        <div className={styles.detailRow}>
+                          <span className={styles.fieldLabel}>Phone:</span>
+                          <span className={styles.fieldValue}>
+                            {item.enquiry.phone || detail.contact.phone}
+                          </span>
+                        </div>
+                        <div className={styles.detailRow}>
+                          <span className={styles.fieldLabel}>Email:</span>
+                          <span className={styles.fieldValue}>
+                            {item.enquiry.email || "Not provided"}
+                          </span>
+                        </div>
+                        <div className={styles.detailRow}>
+                          <span className={styles.fieldLabel}>Consultation Type:</span>
+                          <span className={styles.fieldValue}>
+                            {formatConsultationType(item.enquiry.consultationType, ver)}
+                          </span>
+                        </div>
+                        <div className={styles.detailRow}>
+                          <span className={styles.fieldLabel}>Contact Method:</span>
+                          <span className={styles.fieldValue}>
+                            {methodInfo.text}
+                            {methodInfo.isLegacy && (
+                              <span className={styles.legacyInlineBadge}>Legacy</span>
+                            )}
+                          </span>
+                        </div>
+                        <div className={styles.detailRow}>
+                          <span className={styles.fieldLabel}>Best Time to Call:</span>
+                          <span className={styles.fieldValue}>
+                            {formatCallTimePreference(item.enquiry.callTimePreference, ver)}
+                          </span>
+                        </div>
+                        <div className={styles.detailRow}>
+                          <span className={styles.fieldLabel}>Preferred Language:</span>
+                          <span className={styles.fieldValue}>
+                            {formatPreferredLanguage(item.enquiry.preferredLanguage, ver)}
+                          </span>
+                        </div>
+                        <div className={styles.detailRow}>
+                          <span className={styles.fieldLabel}>City:</span>
+                          <span className={styles.fieldValue}>
+                            {formatCity(item.enquiry.city, ver)}
+                          </span>
+                        </div>
+                        <div className={styles.detailRow}>
+                          <span className={styles.fieldLabel}>Monthly Savings Range:</span>
+                          <span className={styles.fieldValue}>
+                            {formatSavingsRange(item.enquiry.savingsRange, ver)}
+                          </span>
+                        </div>
+                        <div className={styles.detailRow}>
+                          <span className={styles.fieldLabel}>Contact Consent:</span>
+                          <span
+                            className={`${styles.fieldValue} ${
+                              item.enquiry.consent === true
+                                ? styles.consentAgreed
+                                : styles.consentOther
+                            }`}
+                          >
+                            {formatConsentStatus(item.enquiry.consent)}
+                          </span>
+                        </div>
+                        <div className={styles.detailRow}>
+                          <span className={styles.fieldLabel}>Status:</span>
+                          <span className={styles.fieldValue}>
+                            {item.enquiry.status || "received"}
+                          </span>
+                        </div>
+                      </div>
+
+                      {/* Linked Campaign Touchpoint */}
+                      {item.touchpoint ? (
+                        <div className={styles.touchpointBox}>
+                          <div className={styles.touchpointTitle}>
+                            Attribution Touchpoint
+                          </div>
+                          <div className={styles.utmList}>
+                            {item.touchpoint.utm_source && (
+                              <div>
+                                <span className={styles.utmKey}>Source: </span>
+                                {item.touchpoint.utm_source}
+                              </div>
+                            )}
+                            {item.touchpoint.utm_medium && (
+                              <div>
+                                <span className={styles.utmKey}>Medium: </span>
+                                {item.touchpoint.utm_medium}
+                              </div>
+                            )}
+                            {item.touchpoint.utm_campaign && (
+                              <div>
+                                <span className={styles.utmKey}>Campaign: </span>
+                                {item.touchpoint.utm_campaign}
+                              </div>
+                            )}
+                            {item.touchpoint.utm_content && (
+                              <div>
+                                <span className={styles.utmKey}>Content: </span>
+                                {item.touchpoint.utm_content}
+                              </div>
+                            )}
+                            {item.touchpoint.utm_term && (
+                              <div>
+                                <span className={styles.utmKey}>Term: </span>
+                                {item.touchpoint.utm_term}
+                              </div>
+                            )}
+                            {item.touchpoint.gclid && (
+                              <div>
+                                <span className={styles.utmKey}>Google Click ID: </span>
+                                {item.touchpoint.gclid}
+                              </div>
+                            )}
+                            {item.touchpoint.fbclid && (
+                              <div>
+                                <span className={styles.utmKey}>Meta Click ID: </span>
+                                {item.touchpoint.fbclid}
+                              </div>
+                            )}
+                            {item.touchpoint.landingPath && (
+                              <div>
+                                <span className={styles.utmKey}>Landing Path: </span>
+                                {item.touchpoint.landingPath}
+                              </div>
+                            )}
+                          </div>
+                        </div>
+                      ) : (
+                        <div className={styles.touchpointBox}>
+                          <span style={{ color: "var(--muted)", fontSize: "11px" }}>
+                            No attribution touchpoint linked (Direct / Organic Traffic)
+                          </span>
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
               </div>
             </section>
           </div>
