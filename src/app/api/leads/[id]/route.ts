@@ -12,7 +12,7 @@ export async function GET(
   context: { params: Promise<{ id: string }> }
 ) {
   // 1. Centralized Access Verification Gate
-  const access = verifyAccess(req);
+  const access = await verifyAccess(req);
   if (!access.allowed && access.errorResponse) {
     return access.errorResponse;
   }

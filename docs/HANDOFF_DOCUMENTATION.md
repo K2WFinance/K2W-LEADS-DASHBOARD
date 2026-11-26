@@ -34,21 +34,40 @@ Configured in `.env.local` for local development (strictly ignored by `.gitignor
 |---|---|---|
 | `MONGODB_URI` | Server-only Secret | Connection URI (Supplied privately by administrator). |
 | `MONGODB_DB_NAME` | Server-only Non-secret | Target database name: `k2wfinance_preview` or `k2wfinance_production`. |
+| `DASHBOARD_USERNAME` | Server-only Secret | Administrator username for dashboard access. |
+| `DASHBOARD_PASSWORD` | Server-only Secret | Administrator password for dashboard access. |
+| `DASHBOARD_SESSION_SECRET` | Server-only Secret | High-entropy 256-bit secret used to sign session JWTs (HS256). |
 
-> **Security Note:** Secrets are never committed, logged, or exposed in client bundles.
+> **Security Note:** Credentials and secrets are never committed, logged, or exposed in client bundles (`NEXT_PUBLIC_` is never used for authentication).
 
 ---
 
-## 4. Access Decision & Security Notice
-- **Access Policy:** Explicit Temporary Direct Access (Per Administrator Decision).
-- **CRITICAL SECURITY DISCLOSURE:**
-  > Anyone who can reach this dashboard URL can access its lead data, detail endpoints, and CSV export. It is NOT private or protected. The `<meta name="robots" content="noindex, nofollow" />` tag is NOT an access control mechanism.
-- **Server & Database Security:**
-  - MongoDB credentials remain strictly server-only.
-  - All database operations are strictly read-only (zero writes, updates, deletes, or index creation).
-- **Centralized Access Architecture:**
-  - All data access routes (`/api/leads`, `/api/leads/[id]`, `/api/leads/export`) and server pages route their access verification through [`src/lib/access.ts`](file:///Users/Ishant/Downloads/Dev-Clapingo/K2WFinance%20Lead%20Dashboard/src/lib/access.ts).
-  - When an authentication scheme (e.g. Basic Auth, SSO, or secure session cookies) is ready to be enabled, it can be enforced in that single centralized function without modifying individual route handlers.
+## 4. Access Control & Session Security Architecture
+- **Access Policy:** Authenticated Single-User Session Access.
+- **Server-Side Authentication Gate:**
+  - Login page at `/login` provides a clean, responsive interface matching the K2WFINANCE theme.
+  - Credential verification runs strictly server-side using fixed-length SHA-256 digests evaluated with `crypto.timingSafeEqual`, preventing timing attacks without throwing on unequal input lengths.
+  - Missing authentication settings (`DASHBOARD_USERNAME`, `DASHBOARD_PASSWORD`, or `DASHBOARD_SESSION_SECRET`) fail closed on all environments (local, preview, production).
+- **Session Token Specifications (`jose`):**
+  - Signed via HMAC SHA-256 (`HS256`) using `DASHBOARD_SESSION_SECRET`.
+  - Claims: `{ sub: username, username: username, iat: number, exp: number }`.
+  - Maximum Lifetime: Exactly 8 hours (28,800 seconds); tokens exceeding this window are rejected.
+  - Stored in an `HttpOnly`, `Secure` (in production HTTPS), `SameSite=Lax`, `Path=/` cookie named `k2w_session`.
+  - Client-side storage (`localStorage`, `sessionStorage`) is strictly forbidden.
+- **Session Revocation & Credential Rotation Semantics:**
+  - *Logout:* Clears the current browser's `k2w_session` cookie (`Max-Age=0`, `Expires=1970-01-01`).
+  - *Token Invalidation:* Because JWT sessions are cryptographically signed and stateless, logging out clears the local browser cookie but does not individually revoke a copied token. Global invalidation of active sessions requires rotating `DASHBOARD_SESSION_SECRET` and redeploying the application. Changing `DASHBOARD_USERNAME` or `DASHBOARD_PASSWORD` should always be accompanied by rotating `DASHBOARD_SESSION_SECRET`.
+- **Browser Protection & Same-Origin Verification:**
+  - Both `/api/auth/login` and `/api/auth/logout` enforce strict same-origin checks on browser POST requests, rejecting requests with missing or mismatched `Origin`/`Referer` headers with HTTP 403.
+  - All credential, auth, and data API responses are served with `Cache-Control: no-store, private` to prevent sensitive caching.
+- **Login Attempt Limiter:**
+  - In-memory sliding-window limiter blocks client IPs after 5 failed login attempts within 15 minutes, returning HTTP 429 Too Many Requests with a `Retry-After` header.
+  - *Architectural Notice:* This limiter is strictly in-memory and per-instance; it resets upon server restart or redeployment and does not provide distributed protection across multiple serverless instances. For distributed protection, external shared storage (such as Upstash Redis or Vercel KV) is required.
+- **Protected Surface Area (Defense in Depth):**
+  - **Dashboard Page (`/`):** Server Component checks session cookie; unauthenticated visitors are redirected to `/login`.
+  - **Lead List API (`/api/leads`):** Returns HTTP 401 Unauthorized for unauthenticated requests.
+  - **Lead Detail API (`/api/leads/[id]`):** Returns HTTP 401 Unauthorized for unauthenticated requests.
+  - **CSV Export API (`/api/leads/export`):** Returns HTTP 401 Unauthorized for unauthenticated requests.
 
 ---
 
@@ -164,17 +183,18 @@ The dashboard operates in **strictly read-only mode** against the following coll
 
 ## 8. Verification & Test Summary
 - **Test Suite (`npm run test`):**
-  - Offline / Read-Only Suite: 51 tests passing, 6 live integration tests reported cleanly as skipped when `TEST_MONGODB_URI` is not configured.
-  - Live Integration Suite (`TEST_MONGODB_URI=...`): 57 tests passing across all 7 test suites (`consultation-v2`, `utm-integration`, `access`, `timezone`, `csv`, `validators`, `synthetic-db-guard`).
-  - Integration safety guard: Refuses Preview/Production database names, creates an isolated unique database per run (`test_k2w_v2_<runId>`), and drops only that run's database on teardown. Connection/setup failures fail the suite immediately with zero error swallowing.
+  - All test suites passing (`auth`, `access`, `consultation-v2`, `utm-integration`, `timezone`, `csv`, `validators`, `synthetic-db-guard`).
+  - Unit tests verify timing-safe digest comparison, credential checking, `jose` HS256 signing and verification, 8-hour maximum lifetime enforcement, safe failure on malformed tokens, same-origin validation, in-memory rate limiting, and fail-closed security.
+  - Live database integration tests verify bounded MongoDB aggregation pipelines when `TEST_MONGODB_URI` is provided, and report cleanly as skipped when omitted.
 - **Lint Check (`npm run lint`):** Zero warnings or errors (`eslint .`).
 - **TypeScript Check (`npx tsc --noEmit`):** Zero errors.
 - **Production Build (`npm run build`):** Compiled successfully in Next.js 16.4.6 with Turbopack.
-- **Responsive Layout Verification:** Verified on Chrome across 375px, 390px, 414px, 768px, and 1440px viewports with both collapsed and expanded advanced filters:
+- **Responsive Layout Verification:** Verified on Chrome across 375px, 390px, 414px, 768px, and 1440px viewports on both the login page and the authenticated dashboard (collapsed and expanded filters):
   $$\text{scrollWidth} \le \text{clientWidth}$$
   No page-level horizontal overflow exists.
 - **Console Errors:** 0 browser console errors captured.
 - **Screenshots Captured:**
+  - `docs/screenshots/dashboard-login.png`
   - `docs/screenshots/dashboard-desktop-1440.png`
   - `docs/screenshots/dashboard-advanced-filters.png`
   - `docs/screenshots/dashboard-tablet-768.png`
@@ -182,6 +202,22 @@ The dashboard operates in **strictly read-only mode** against the following coll
 
 ---
 
-## 9. Pending Production Setup
-1. Provide valid read-only `MONGODB_URI` in `.env.local` (local) and Vercel Project Settings (Preview/Production).
-2. For custom subdomain (e.g. `leads.k2wfinance.com`), add domain in Vercel and create corresponding CNAME record pointing to `cname.vercel-dns.com` without modifying root/www records.
+## 9. Administrator Setup Instructions
+1. **Local Development (`.env.local`):**
+   - Enter your chosen administrator username and password privately:
+     ```env
+     DASHBOARD_USERNAME=<your_chosen_username>
+     DASHBOARD_PASSWORD=<your_chosen_password>
+     ```
+   - `DASHBOARD_SESSION_SECRET` has been securely generated (256-bit random hex). Keep it intact.
+2. **Hosted Deployment (Vercel Preview & Production):**
+   - Add the following server-only environment variables in the Vercel Project Settings:
+     - `DASHBOARD_USERNAME`
+     - `DASHBOARD_PASSWORD`
+     - `DASHBOARD_SESSION_SECRET` (Use a securely generated 256-bit random string)
+     - `MONGODB_URI`
+     - `MONGODB_DB_NAME` (`k2wfinance_preview` for preview, `k2wfinance_production` for production)
+3. **Session Invalidation:**
+   - Whenever `DASHBOARD_USERNAME` or `DASHBOARD_PASSWORD` is updated, rotate `DASHBOARD_SESSION_SECRET` and redeploy to invalidate any active sessions.
+4. **Custom Subdomain:**
+   - To link a custom subdomain (e.g. `leads.k2wfinance.com`), add the domain in Vercel and create a CNAME record pointing to `cname.vercel-dns.com` without modifying root/www records.

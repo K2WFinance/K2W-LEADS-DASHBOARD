@@ -1,7 +1,8 @@
 "use client";
 
-import React from "react";
+import React, { useState } from "react";
 import Image from "next/image";
+import { useRouter } from "next/navigation";
 import styles from "./Header.module.css";
 
 interface HeaderProps {
@@ -15,6 +16,26 @@ export default function Header({
   onRefresh,
   isLoading,
 }: HeaderProps) {
+  const router = useRouter();
+  const [isLoggingOut, setIsLoggingOut] = useState(false);
+
+  const handleLogout = async () => {
+    if (isLoggingOut) return;
+    setIsLoggingOut(true);
+    try {
+      const res = await fetch("/api/auth/logout", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+      });
+      const data = await res.json().catch(() => ({}));
+      router.push(data.redirectUrl || "/login");
+      router.refresh();
+    } catch {
+      router.push("/login");
+      router.refresh();
+    }
+  };
+
   return (
     <header className={styles.header}>
       <div className={styles.brandGroup}>
@@ -39,7 +60,7 @@ export default function Header({
         <button
           type="button"
           onClick={onRefresh}
-          disabled={isLoading}
+          disabled={isLoading || isLoggingOut}
           className={styles.refreshButton}
           aria-label="Refresh lead data"
         >
@@ -62,8 +83,33 @@ export default function Header({
 
         <span className={styles.statusIndicator}>
           <span className={styles.liveDot} aria-hidden="true" />
-          Direct Access Active
+          Authenticated
         </span>
+
+        <button
+          type="button"
+          onClick={handleLogout}
+          disabled={isLoggingOut}
+          className={styles.logoutButton}
+          aria-label="Log out of dashboard"
+        >
+          <svg
+            width="14"
+            height="14"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="2"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            aria-hidden="true"
+          >
+            <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4" />
+            <polyline points="16 17 21 12 16 7" />
+            <line x1="21" y1="12" x2="9" y2="12" />
+          </svg>
+          {isLoggingOut ? "Exiting..." : "Logout"}
+        </button>
       </div>
     </header>
   );

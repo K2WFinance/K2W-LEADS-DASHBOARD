@@ -1,31 +1,60 @@
 import { NextRequest, NextResponse } from "next/server";
+import { SESSION_COOKIE_NAME, verifySessionToken } from "./auth";
+
+export interface AccessResult {
+  allowed: boolean;
+  username?: string;
+  errorResponse?: NextResponse;
+}
 
 /**
  * Centralized Dashboard Access Gate.
  *
- * Current Policy: Explicit Temporary Direct Access.
- *
- * IMPORTANT SECURITY DISCLOSURE:
- * Per the administrator's explicit temporary access decision:
- * Anyone who can reach this dashboard URL can view lead data, enquiry timelines,
- * and export records to CSV. This dashboard is NOT private or protected.
- * Meta tag "noindex, nofollow" is present but is NOT an access control mechanism.
- *
- * MongoDB credentials and database operations remain strictly server-only and read-only.
- *
- * Architecture Note:
- * All data routes (/api/leads, /api/leads/[id], /api/leads/export) and server pages
- * route their access validation through this centralized function. When an authentication
- * scheme (such as SSO, Basic Auth, or secure session cookies) is approved for production,
- * it can be enforced here without modifying route handlers.
+ * Enforces server-side session authentication across all sensitive lead-data API endpoints.
+ * Unauthenticated requests fail closed and receive HTTP 401 with no-store caching headers.
  */
+export async function verifyAccess(req: NextRequest): Promise<AccessResult> {
+  const sessionCookie = req.cookies.get(SESSION_COOKIE_NAME)?.value;
 
-export interface AccessResult {
-  allowed: boolean;
-  errorResponse?: NextResponse;
-}
+  if (!sessionCookie) {
+    return {
+      allowed: false,
+      errorResponse: NextResponse.json(
+        {
+          success: false,
+          error: "Unauthorized: Active session required. Please log in at /login.",
+        },
+        {
+          status: 401,
+          headers: {
+            "Cache-Control": "no-store, private",
+          },
+        }
+      ),
+    };
+  }
 
-export function verifyAccess(req: NextRequest): AccessResult {
-  // Current policy: Direct access permitted by explicit administrative decision
-  return { allowed: true };
+  const session = await verifySessionToken(sessionCookie);
+  if (!session.valid) {
+    return {
+      allowed: false,
+      errorResponse: NextResponse.json(
+        {
+          success: false,
+          error: "Unauthorized: Session invalid or expired. Please log in at /login.",
+        },
+        {
+          status: 401,
+          headers: {
+            "Cache-Control": "no-store, private",
+          },
+        }
+      ),
+    };
+  }
+
+  return {
+    allowed: true,
+    username: session.username,
+  };
 }

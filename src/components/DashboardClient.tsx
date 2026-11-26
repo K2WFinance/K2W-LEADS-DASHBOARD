@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useState, useEffect, useRef } from "react";
+import { useRouter } from "next/navigation";
 import Header from "./Header";
 import DateControls from "./DateControls";
 import SummaryCards from "./SummaryCards";
@@ -19,6 +20,8 @@ import { formatIstDateTime } from "@/lib/timezone";
 import styles from "./DashboardClient.module.css";
 
 export default function DashboardClient() {
+  const router = useRouter();
+
   // 1. Date filter state
   const [range, setRange] = useState<DateRangePreset>("today");
   const [startDate, setStartDate] = useState<string | undefined>(undefined);
@@ -116,6 +119,11 @@ export default function DashboardClient() {
           cache: "no-store",
         });
 
+        if (res.status === 401) {
+          router.push("/login");
+          return;
+        }
+
         const json: LeadsApiResponse = await res.json();
 
         if (ignore) return;
@@ -181,6 +189,7 @@ export default function DashboardClient() {
     page,
     limit,
     refreshTrigger,
+    router,
   ]);
 
   // Filter change handlers that reset page to 1

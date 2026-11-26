@@ -110,6 +110,31 @@
   border-radius: 50%;
 }
 
+.logoutButton {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 14px;
+  background-color: var(--white);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--danger);
+  transition: all 0.15s ease;
+  cursor: pointer;
+}
+
+.logoutButton:hover:not(:disabled) {
+  background-color: var(--danger-bg);
+  border-color: var(--danger);
+}
+
+.logoutButton:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
 @media (max-width: 768px) {
   .header {
     flex-direction: column;
@@ -122,6 +147,8 @@
     justify-content: space-between;
     padding-top: 12px;
     border-top: 1px solid var(--line);
+    flex-wrap: wrap;
+    gap: 8px;
   }
 
   .divider {
